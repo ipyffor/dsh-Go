@@ -160,6 +160,7 @@ jobs:
         if: steps.meta.outputs.should_build == 'true' && steps.meta.outputs.source_kind == 'upstream'
         env:
           UPSTREAM_TOKEN: ${{ secrets.UPSTREAM_TOKEN }}
+          UPSTREAM_TAG: ${{ steps.meta.outputs.upstream_tag }}
         run: |
           set -euo pipefail
           repo_url="https://github.com/${UPSTREAM_REPO}.git"
