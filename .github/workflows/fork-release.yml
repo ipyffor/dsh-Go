@@ -1,0 +1,275 @@
+name: Fork Release
+
+# Builds a release of the fork from its own source or from an upstream stable
+# release tag. Scheduled runs automatically pick up a new upstream tag once
+# the upstream repository is reachable again.
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Source tree to build"
+        required: true
+        default: upstream
+        type: choice
+        options:
+          - upstream
+          - fork
+      upstream_tag:
+        description: "Upstream tag (blank = latest stable release/tag)"
+        required: false
+        default: ""
+        type: string
+      version:
+        description: "Fork version override (blank = derived from the source)"
+        required: false
+        default: ""
+        type: string
+      force:
+        description: "Build even if this release already exists"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+  UPSTREAM_REPO: ${{ vars.UPSTREAM_REPO || 'ccch1mneyyy/dsh-Go' }}
+  FLUTTER_VERSION: 3.52.0-0.2.pre
+  GRADLE_OPTS: -Xmx1024m -Dorg.gradle.vfs.watch=false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      DEV_ROOT: ${{ github.workspace }}/dev
+      SOURCE: ${{ inputs.source || 'upstream' }}
+      INPUT_UPSTREAM_TAG: ${{ inputs.upstream_tag || '' }}
+      INPUT_VERSION: ${{ inputs.version || '' }}
+      FORCE: ${{ inputs.force || 'false' }}
+    steps:
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo apt-get clean || true
+          df -h /
+
+      - name: Checkout fork workflow files
+        uses: actions/checkout@v4
+        with:
+          path: overlay
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Resolve build inputs
+        id: meta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          out="$GITHUB_OUTPUT"
+          write() { printf '%s=%s\n' "$1" "$2" >> "$out"; }
+          version="${INPUT_VERSION:-}"
+          source_kind="${SOURCE:-upstream}"
+          tag="${INPUT_UPSTREAM_TAG:-}"
+          upstream_tag="fork"
+
+          if [[ "$source_kind" == "fork" ]]; then
+            if [[ -z "$version" ]]; then
+              version=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' overlay/app/pubspec.yaml)
+            fi
+            source_ref="main"
+          else
+            if [[ -z "$tag" ]]; then
+              api="https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest"
+              tag=$(curl -fsSL --retry 2 \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "$api" 2>/dev/null \
+                | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tag_name", ""))' \
+                2>/dev/null || true)
+            fi
+            if [[ -z "$tag" ]]; then
+              tags=$(GIT_TERMINAL_PROMPT=0 \
+                git ls-remote --tags --refs "https://github.com/${UPSTREAM_REPO}.git" \
+                2>/dev/null || true)
+              tag=$(printf '%s\n' "$tags" \
+                | sed -nE 's#refs/tags/(v?[0-9]+\.[0-9]+\.[0-9]+)$#\1#p' \
+                | sort -V | tail -1)
+            fi
+            if [[ -z "$tag" || ! "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::warning::Upstream ${UPSTREAM_REPO} has no reachable stable release or tag; skipping."
+              write should_build false
+              write reason upstream-unreachable
+              exit 0
+            fi
+            normalized="${tag#v}"
+            IFS=. read -r major minor patch <<< "$normalized"
+            patch_num=$((10#${patch}))
+            upstream_tag="v${normalized}"
+            if [[ -z "$version" ]]; then
+              version="${major}.${minor}.$((patch_num + 1))-ipyffor"
+            fi
+            source_ref="$upstream_tag"
+          fi
+
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid fork version '$version'"
+            exit 1
+          fi
+          tag="v${version}"
+          if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1 && [[ "$FORCE" != "true" ]]; then
+            echo "Release $tag already exists; nothing to do."
+            write should_build false
+            write reason release-exists
+            exit 0
+          fi
+          write source_kind "$source_kind"
+          write source_ref "$source_ref"
+          write upstream_tag "$upstream_tag"
+          write tag "$tag"
+          write version "$version"
+          write title "DSH Go $version"
+          write should_build true
+          write reason new-release
+
+      - name: Checkout fork source
+        if: steps.meta.outputs.should_build == 'true' && steps.meta.outputs.source_kind == 'fork'
+        uses: actions/checkout@v4
+        with:
+          path: src
+          ref: ${{ steps.meta.outputs.source_ref }}
+          fetch-depth: 0
+
+      - name: Checkout upstream tag
+        if: steps.meta.outputs.should_build == 'true' && steps.meta.outputs.source_kind == 'upstream'
+        env:
+          UPSTREAM_TOKEN: ${{ secrets.UPSTREAM_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo_url="https://github.com/${UPSTREAM_REPO}.git"
+          if [[ -n "${UPSTREAM_TOKEN:-}" ]]; then
+            repo_url="https://x-access-token:${UPSTREAM_TOKEN}@github.com/${UPSTREAM_REPO}.git"
+          fi
+          git init src
+          git -C src remote add origin "$repo_url"
+          GIT_TERMINAL_PROMPT=0 git -C src fetch --depth 1 origin "refs/tags/${UPSTREAM_TAG}"
+          git -C src checkout --detach FETCH_HEAD
+
+      - name: Apply fork overlay
+        if: steps.meta.outputs.should_build == 'true'
+        run: |
+          python3 overlay/.github/fork/overlay.py src \
+            "${{ steps.meta.outputs.version }}" "${{ github.repository }}"
+
+      - name: Commit fork source
+        if: steps.meta.outputs.should_build == 'true'
+        run: |
+          set -euo pipefail
+          cd src
+          git config user.name "ipyffor-build"
+          git config user.email "ipyffor-build@users.noreply.github.com"
+          if [[ "${{ steps.meta.outputs.source_kind }}" == "upstream" ]]; then
+            git add -A
+            git commit -m "fork: ${{ steps.meta.outputs.version }} from ${{ steps.meta.outputs.upstream_tag }}"
+          else
+            if [[ -n "$(git status --porcelain)" ]]; then
+              echo "::error::Fork checkout has uncommitted changes after overlay:"
+              git status --short
+              exit 1
+            fi
+          fi
+
+      - name: Prepare signing key
+        if: steps.meta.outputs.should_build == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Missing repository secrets: ${missing[*]}"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/fork-release.keystore"
+          {
+            printf 'storeFile=%s\n' "$RUNNER_TEMP/fork-release.keystore"
+            printf 'storePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$ANDROID_KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$ANDROID_KEY_PASSWORD"
+          } > src/app/android/key.properties
+
+      - name: Build fork release
+        if: steps.meta.outputs.should_build == 'true'
+        env:
+          FORK_VERSION: ${{ steps.meta.outputs.version }}
+          FORK_REPO: ${{ github.repository }}
+          UPSTREAM_TAG: ${{ steps.meta.outputs.upstream_tag }}
+          SOURCE_KIND: ${{ steps.meta.outputs.source_kind }}
+          FLUTTER_VERSION: ${{ env.FLUTTER_VERSION }}
+        run: |
+          cd src
+          bash ../overlay/.github/fork/build.sh
+
+      - name: Tag fork source
+        if: steps.meta.outputs.should_build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd src
+          tag="${{ steps.meta.outputs.tag }}"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag $tag already exists in the source checkout"
+            exit 1
+          fi
+          git tag -a "$tag" -m "DSH Go ${{ steps.meta.outputs.version }} for ${{ github.repository }}"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "refs/tags/$tag"
+
+      - name: Publish GitHub release
+        if: steps.meta.outputs.should_build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd src
+          gh release create "${{ steps.meta.outputs.tag }}" dist/* \
+            --repo "${{ github.repository }}" \
+            --title "${{ steps.meta.outputs.title }}" \
+            --notes-file /tmp/fork-release-notes.md \
+            --latest
+
+      - name: Upload build artifacts
+        if: always() && steps.meta.outputs.should_build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fork-release-${{ github.run_number }}
+          path: src/dist/*
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Clean signing files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/fork-release.keystore" src/app/android/key.properties
