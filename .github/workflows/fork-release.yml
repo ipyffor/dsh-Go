@@ -6,6 +6,9 @@ name: Fork Release
 on:
   schedule:
     - cron: "*/30 * * * *"
+  push:
+    branches:
+      - release-trigger
   workflow_dispatch:
     inputs:
       source:
