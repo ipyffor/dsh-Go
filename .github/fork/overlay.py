@@ -54,6 +54,15 @@ def main() -> None:
         "release_assets REPO",
     )
 
+    # Flutter beta 3.52 requires AGP >= 9.1.1; upstream still pins 9.1.0.
+    android_settings = root / "app/android/settings.gradle.kts"
+    replace_once(
+        android_settings,
+        r'^(\s*id\("com\.android\.application"\) version )"[^"]+"(\s+apply\s+false.*)$',
+        r'\1"9.1.1"\2',
+        "Android Gradle Plugin version",
+    )
+
     print(f"overlay: {repo} {version} applied to {root}")
 
 
