@@ -7,13 +7,14 @@ client uses the ML-KEM-capable TLS stack. The server itself is unchanged.
 
 The current release is:
 
-https://github.com/ipyffor/dsh-Go/releases/tag/v2.3.4-ipyffor
+https://github.com/ipyffor/dsh-Go/releases/tag/v2.3.3-ipyffor
 
 The APK is signed with a new fork signing key. Because Android will not replace
 an app signed by a different key, uninstall the upstream DSH Go app once before
 installing this APK. Uninstalling clears the app's local data; make sure you can
 sign in again before doing so. Later fork builds use the same fork key and can
-be installed as in-app updates.
+be installed as in-app updates. Builds named `2.3.4-ipyffor` predate the current
+versioning rule and must be replaced manually once.
 
 ## Build requirements
 
@@ -27,13 +28,14 @@ be installed as in-app updates.
 
 ## Version and update feed
 
-The current fork source version is `2.3.4-ipyffor`. For automatic builds from an
-upstream release tag `vX.Y.Z`, the fork version is `X.Y.(Z+1)-ipyffor` so the
-fork version is always distinct from upstream and moves forward when the
-upstream updates; release tags are `v<fork-version>`. The app's update repository is
-`ipyffor/dsh-Go`; its release contains the arm64 APK, `update.json`, and
-`SHA256SUMS`. Upstream update feeds and mirrors are disabled at build time via
-Dart defines, so in-app updates only point at fork releases.
+The current fork source version is `2.3.3-ipyffor`. Fork versions keep the
+upstream version unchanged and add the `-ipyffor` suffix: for an upstream release
+tag `vX.Y.Z` the fork version is `X.Y.Z-ipyffor`, and release tags are
+`v<fork-version>`. Because `X.Y.Z-ipyffor` sorts before upstream's stable
+`X.Y.Z`, the app defaults to GitHub-only fork releases (no upstream feed or
+mirror) even in local builds; the release build keeps the explicit Dart defines
+as a second line of defense. The app's update repository is `ipyffor/dsh-Go`;
+its release contains the arm64 APK, `update.json`, and `SHA256SUMS`.
 
 ## Automatic builds
 

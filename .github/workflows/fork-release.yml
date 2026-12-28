@@ -123,11 +123,9 @@ jobs:
               exit 0
             fi
             normalized="${tag#v}"
-            IFS=. read -r major minor patch <<< "$normalized"
-            patch_num=$((10#${patch}))
             upstream_tag="v${normalized}"
             if [[ -z "$version" ]]; then
-              version="${major}.${minor}.$((patch_num + 1))-ipyffor"
+              version="${normalized}-ipyffor"
             fi
             source_ref="$upstream_tag"
           fi
