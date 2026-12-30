@@ -39,11 +39,10 @@ its release contains the arm64 APK, `update.json`, and `SHA256SUMS`.
 
 ## Automatic builds
 
-The fork polls the original upstream repository
-`ccch1mneyyy/dsh-Go`. GitHub Actions schedules on forks did not fire reliably in
-testing, so an external cron on a small always-on host pushes an empty commit to
-the `release-trigger` branch every five minutes. That push runs
-`.github/workflows/fork-release.yml`:
+The fork polls the original upstream repository `ccch1mneyyy/dsh-Go` with a
+six-hour GitHub Actions schedule (manual `workflow_dispatch` can run it
+immediately). The legacy external `release-trigger` poller is not connected to
+the workflow; do not run it. `.github/workflows/fork-release.yml`:
 
 1. Resolve the latest upstream stable release/tag.
 2. If the upstream is unreachable (it is currently returning 404), skip
