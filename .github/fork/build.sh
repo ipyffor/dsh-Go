@@ -61,7 +61,8 @@ export ANDROID_SDK_ROOT="$DEV_ROOT/android-sdk"
 TAWC_NDK=$(python3 -c "import json; print(json.load(open('runtime/tawcroot/source.json'))['ndkVersion'])")
 if [[ ! -d "$ANDROID_HOME/ndk/$TAWC_NDK" ]]; then
   log "installing tawc NDK $TAWC_NDK"
-  yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+  # One prompt is enough; `yes |` trips pipefail with SIGPIPE (141) after sdkmanager exits.
+  printf 'y\n' | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
     "ndk;$TAWC_NDK" >/dev/null
 fi
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$TAWC_NDK"
