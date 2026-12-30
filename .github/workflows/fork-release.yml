@@ -5,7 +5,7 @@ name: Fork Release
 # the upstream repository is reachable again.
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
     inputs:
       source:
