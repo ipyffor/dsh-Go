@@ -241,7 +241,7 @@ jobs:
           paths = ["/tmp/fork-log-setup.txt"] + sorted(glob.glob("/tmp/fork-log-runtime-*.txt")) + sorted(glob.glob("/tmp/fork-log-apk-*.txt"))
           present = [p for p in paths if os.path.exists(p)]
           for path in present:
-              lines = open(path, encoding="utf-8", errors="replace").read().splitlines()[-80:]
+              lines = open(path, encoding="utf-8", errors="replace").read().splitlines()[-20:]
               message = "%0A".join(line.replace("%", "%25") for line in lines)
               print(f"::error title={os.path.basename(path)}::{message}")
           print("log files: " + ", ".join(os.path.basename(p) for p in present))
