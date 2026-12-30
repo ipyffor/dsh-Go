@@ -63,6 +63,43 @@ def main() -> None:
         "Android Gradle Plugin version",
     )
 
+    # Termux dropped proot 5.1.107.105 from its archive; older upstream tags
+    # still pin it, so point them at the next published build.
+    runtime = root / "runtime/build-runtime.sh"
+    if runtime.is_file():
+        text = runtime.read_text(encoding="utf-8")
+        if 'PROOT_VERSION="5.1.107.105"' in text:
+            for old, new in (
+                ('PROOT_VERSION="5.1.107.105"', 'PROOT_VERSION="5.1.107.106"'),
+                (
+                    "[proot_5.1.107.105_aarch64.deb]=da329490a50b9708d3be17357013cb3cd1c20b84c1849b51d437cb19ea2b1439",
+                    "[proot_5.1.107.106_aarch64.deb]=0ac16044ed235e085e9f18ad834ae96220ef46d60a81449b60a65aa18de7c5fa",
+                ),
+                (
+                    "[proot_5.1.107.105_x86_64.deb]=34ffe5451db21351365202c4932b0713d668628c34aad4a04046fe2dacc9e388",
+                    "[proot_5.1.107.106_x86_64.deb]=e7d830fac451b3af5de9b86fb1aa593d6b63cd3c31794b794342f80347e60dfc",
+                ),
+                (
+                    "[proot-v5.1.107.105.zip]=d41ccba799f2998b19f13b89cf1bcc756cdd1f264f8d74f41fbf6bcf77990971",
+                    "[proot-v5.1.107.106.zip]=e2c0731f03a8b8812217dd51a08e3cb88586ce96d461d1fd2789050509403cda",
+                ),
+            ):
+                if old not in text:
+                    raise SystemExit(f"overlay: expected proot pin {old} in {runtime}")
+                text = text.replace(old, new)
+            runtime.write_text(text, encoding="utf-8", newline="\n")
+
+            notices = root / "THIRD_PARTY_NOTICES.md"
+            if notices.is_file():
+                notices_text = notices.read_text(encoding="utf-8")
+                notices.write_text(
+                    notices_text.replace(
+                        "| proot | 5.1.107.105 |", "| proot | 5.1.107.106 |"
+                    ).replace("tag `v5.1.107.105`", "tag `v5.1.107.106`"),
+                    encoding="utf-8",
+                    newline="\n",
+                )
+
     print(f"overlay: {repo} {version} applied to {root}")
 
 
