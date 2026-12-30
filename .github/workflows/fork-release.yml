@@ -233,6 +233,16 @@ jobs:
           cd src
           bash ../overlay/.github/fork/build.sh
 
+      - name: Surface build failure logs
+        if: failure() && steps.meta.outputs.should_build == 'true'
+        run: |
+          for f in /tmp/fork-log-setup.txt /tmp/fork-log-runtime-*.txt /tmp/fork-log-apk-*.txt; do
+            [ -f "$f" ] || continue
+            while IFS= read -r line; do
+              echo "::error title=${f##*/}::${line//%/%25}"
+            done < <(tail -n 12 "$f")
+          done
+
       - name: Tag fork source
         if: steps.meta.outputs.should_build == 'true'
         env:
